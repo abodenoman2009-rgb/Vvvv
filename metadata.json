@@ -1,0 +1,8 @@
+{
+  "name": "إب ثلاثية الأبعاد",
+  "description": "مستكشف جغرافي وتراثي ثلاثي الأبعاد لمدينة إب وجبلة التاريخية في اليمن مع تضاريس حقيقية ومبانٍ ومعالم تاريخية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

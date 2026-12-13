@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>إب ثلاثية الأبعاد</title>
+<style>
+:root{--bg:#10170f;--ink:#eef2e6;--mut:#a9b79b;--acc:#e8b84a;--card:#18221680}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:Tahoma,"Segoe UI",sans-serif;overflow:hidden}
+canvas{display:block}
+#bar{position:fixed;top:0;inset-inline:0;padding:10px;display:flex;gap:8px;overflow-x:auto;background:linear-gradient(#10170fe6,#10170f00);z-index:2}
+#bar button{flex:none;border:1px solid #4b5d3f;background:#18221699;color:var(--ink);padding:7px 12px;border-radius:18px;font:inherit;font-size:13px;cursor:pointer}
+#bar button:focus-visible{outline:2px solid var(--acc)}
+#st{position:fixed;bottom:10px;inset-inline:10px;font-size:12px;color:var(--mut);z-index:2;pointer-events:none}
+#card{position:fixed;bottom:34px;inset-inline:10px;max-width:420px;margin-inline:auto;background:#182216f2;border:1px solid #4b5d3f;border-radius:12px;padding:12px;display:none;z-index:3}
+#card img{width:100%;max-height:200px;object-fit:cover;border-radius:8px;margin-top:8px}
+#card h3{margin:0 0 4px;font-size:16px}
+#card p{margin:2px 0;font-size:13px;color:var(--mut)}
+#card .x{position:absolute;top:6px;inset-inline-start:8px;background:none;border:0;color:var(--ink);font-size:20px;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="st">جارٍ تحميل التضاريس…</div>
+<div id="card"><button class="x" aria-label="إغلاق">×</button><h3></h3><p class="t"></p><img alt=""><p class="m"></p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js"></script>
+<script>
+const LAT0=13.976, LON0=44.171, R=2500, EX=1.4, Z=13, N=3, S=256*N;
+const KX=111320*Math.cos(LAT0*Math.PI/180), KY=110540;
+const st=t=>document.getElementById('st').textContent=t;
+const W=(lat,lon)=>[(lon-LON0)*KX, -(lat-LAT0)*KY];
+const lon2x=(l,z)=>(l+180)/360*2**z;
+const lat2y=(l,z)=>(1-Math.log(Math.tan(l*Math.PI/180)+1/Math.cos(l*Math.PI/180))/Math.PI)/2*2**z;
+const x2lon=(x,z)=>x/2**z*360-180;
+const y2lat=(y,z)=>Math.atan(Math.sinh(Math.PI*(1-2*y/2**z)))*180/Math.PI;
+const img=u=>new Promise(r=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>r(i);i.onerror=()=>r(null);i.src=u});
+
+// ---------- scene ----------
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9db7c4);scene.fog=new THREE.Fog(0x9db7c4,6000,22000);
+const cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,5,60000);
+const rd=new THREE.WebGLRenderer({antialias:true});rd.setSize(innerWidth,innerHeight);rd.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.appendChild(rd.domElement);
+const ctl=new THREE.OrbitControls(cam,rd.domElement);ctl.maxPolarAngle=Math.PI*0.48;ctl.maxDistance=16000;
+scene.add(new THREE.HemisphereLight(0xffffff,0x44553a,0.8));
+const sun=new THREE.DirectionalLight(0xfff1d0,0.9);sun.position.set(-3000,5000,2000);scene.add(sun);
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();rd.setSize(innerWidth,innerHeight)});
+
+// ---------- terrain ----------
+let H,X0,X1,Zn,Zs,E0;
+const hAt=(x,z)=>{
+  const px=Math.min(S-1.001,Math.max(0,(x-X0)/(X1-X0)*(S-1))),py=Math.min(S-1.001,Math.max(0,(z-Zn)/(Zs-Zn)*(S-1)));
+  const i=px|0,j=py|0,fx=px-i,fy=py-j,g=(a,b)=>H[(j+b)*S+i+a];
+  return (g(0,0)*(1-fx)+g(1,0)*fx)*(1-fy)+(g(0,1)*(1-fx)+g(1,1)*fx)*fy;
+};
+const elev=(x,z)=>(hAt(x,z)-E0)*EX;
+
+async function terrain(){
+  const tx0=Math.floor(lon2x(LON0,Z))-1, ty0=Math.floor(lat2y(LAT0,Z))-1;
+  [X0]=W(LAT0,x2lon(tx0,Z));[X1]=W(LAT0,x2lon(tx0+N,Z));
+  Zn=W(y2lat(ty0,Z),LON0)[1];Zs=W(y2lat(ty0+N,Z),LON0)[1];
+  const hc=document.createElement('canvas'),tc=document.createElement('canvas');hc.width=hc.height=tc.width=tc.height=S;
+  const hx=hc.getContext('2d',{willReadFrequently:true}),tx=tc.getContext('2d');
+  const jobs=[];
+  for(let a=0;a<N;a++)for(let b=0;b<N;b++){
+    const x=tx0+a,y=ty0+b;
+    jobs.push(img(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${Z}/${x}/${y}.png`).then(i=>i&&hx.drawImage(i,a*256,b*256)));
+    jobs.push(img(`https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${Z}/${y}/${x}`).then(i=>i&&tx.drawImage(i,a*256,b*256)));
+  }
+  await Promise.all(jobs);
+  const d=hx.getImageData(0,0,S,S).data;H=new Float32Array(S*S);
+  for(let k=0;k<S*S;k++)H[k]=d[k*4]*256+d[k*4+1]+d[k*4+2]/256-32768;
+  E0=hAt(0,0);
+  const seg=255,g=new THREE.PlaneGeometry(X1-X0,Zs-Zn,seg,seg),p=g.attributes.position;
+  for(let k=0;k<p.count;k++){const i=k%(seg+1),j=(k/(seg+1))|0;
+    p.setZ(k,elev(X0+i/seg*(X1-X0),Zn+j/seg*(Zs-Zn)));}
+  g.computeVertexNormals();
+  const tex=new THREE.CanvasTexture(tc);tex.anisotropy=8;
+  const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({map:tex,color:0xb8c8a0}));
+  m.rotation.x=-Math.PI/2;m.position.set((X0+X1)/2,0,(Zn+Zs)/2);scene.add(m);
+}
+
+// ---------- OSM ----------
+async function overpass(){
+  const dl=R/KY,dn=R/KX,b=`${LAT0-dl},${LON0-dn},${LAT0+dl},${LON0+dn}`;
+  const q=`[out:json][timeout:90];(way["building"](${b});way["highway"](${b});node["tourism"]["name"](${b});node["historic"]["name"](${b});way["historic"]["name"](${b});nwr["wikidata"]["name"](${b}););out geom tags;`;
+  for(const u of['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter']){
+    try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q)});if(r.ok)return (await r.json()).elements;}catch(e){}
+  }
+  return [];
+}
+const hgt=t=>parseFloat(t.height)||(parseFloat(t['building:levels'])*3.2)||0;
+const road={motorway:1,trunk:1,primary:1,secondary:1,tertiary:1};
+
+function build(els){
+  const geos=[],main=[],minor=[];let real=0,total=0;
+  for(const e of els){
+    if(e.type!=='way'||!e.geometry)continue;const t=e.tags||{};
+    if(t.building){
+      if(e.geometry.length<4)continue;
+      const pts=e.geometry.map(p=>W(p.lat,p.lon));
+      const sh=new THREE.Shape(pts.map(p=>new THREE.Vector2(p[0],-p[1])));
+      let h=hgt(t);total++;if(h)real++;else h=6+(e.id%5)*1.5;
+      const cx=pts[0][0],cz=pts[0][1],y=elev(cx,cz);
+      const g=new THREE.ExtrudeGeometry(sh,{depth:h+8,bevelEnabled:false});
+      g.rotateX(-Math.PI/2);g.translate(0,y-8,0);geos.push(g);
+    }else if(t.highway&&!/^(footway|path|steps|cycleway|pedestrian)$/.test(t.highway)){
+      const arr=road[t.highway]?main:minor;
+      for(let i=0;i<e.geometry.length-1;i++){const a=W(e.geometry[i].lat,e.geometry[i].lon),c=W(e.geometry[i+1].lat,e.geometry[i+1].lon);
+        arr.push(a[0],elev(...a)+2,a[1],c[0],elev(...c)+2,c[1]);}
+    }
+  }
+  if(geos.length){const g=THREE.BufferGeometryUtils.mergeBufferGeometries(geos);
+    scene.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:0xe9dcc3})));}
+  for(const [arr,c] of[[minor,0xd9d9d9],[main,0xffb43a]]){
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));
+    scene.add(new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:c})));}
+  return {real,total};
+}
+
+// ---------- landmarks ----------
+const fallback=[
+  {name:'جامع الملكة أروى – جبلة',lat:13.9186,lon:44.1469,wp:'Queen Arwa Mosque'},
+  {name:'مدينة جبلة التاريخية',lat:13.9190,lon:44.1480,wp:'Jibla, Yemen'},
+  {name:'مدينة إب القديمة',lat:LAT0,lon:LON0,wp:'Ibb'}
+];
+function landmarks(els){
+  const L=[],seen=new Set();
+  for(const e of els){const t=e.tags||{};if(!t.name&&!t['name:ar'])continue;
+    if(!(t.wikidata||t.wikimedia_commons||t.historic||t.tourism))continue;
+    let lat,lon;if(e.type==='node'){lat=e.lat;lon=e.lon}else if(e.geometry){lat=e.geometry.reduce((s,p)=>s+p.lat,0)/e.geometry.length;lon=e.geometry.reduce((s,p)=>s+p.lon,0)/e.geometry.length}else continue;
+    const n=t['name:ar']||t.name;if(seen.has(n))continue;seen.add(n);
+    L.push({name:n,lat,lon,wd:t.wikidata,wc:t.wikimedia_commons,kind:t.historic||t.tourism||''});
+  }
+  return L.slice(0,20).concat(fallback);
+}
+async function photo(l){
+  try{
+    if(l.wc&&/^File:/i.test(l.wc))return 'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(l.wc.slice(5))+'?width=700';
+    if(l.wd){const j=await (await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${l.wd}&props=claims&format=json&origin=*`)).json();
+      const f=j.entities[l.wd].claims.P18?.[0]?.mainsnak.datavalue.value;if(f)return 'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(f)+'?width=700';}
+    if(l.wp){const j=await (await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(l.wp))).json();return j.thumbnail?.source||null;}
+  }catch(e){}
+  return null;
+}
+const card=document.getElementById('card');card.querySelector('.x').onclick=()=>card.style.display='none';
+async function show(l){
+  card.style.display='block';card.querySelector('h3').textContent=l.name;
+  card.querySelector('.t').textContent=l.kind||'معلم';
+  const im=card.querySelector('img'),m=card.querySelector('.m');im.style.display='none';m.textContent='جارٍ البحث عن صورة…';
+  const u=await photo(l);
+  if(u){im.src=u;im.style.display='block';m.textContent='الصورة من ويكيميديا كومنز';}else m.textContent='لا توجد صورة مرتبطة بهذا المعلم في OSM بعد.';
+}
+const spr=[];
+function markers(L){
+  const bar=document.getElementById('bar'),tex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');
+    x.fillStyle='#e8b84a';x.beginPath();x.arc(32,32,24,0,7);x.fill();x.lineWidth=5;x.strokeStyle='#10170f';x.stroke();return new THREE.CanvasTexture(c)})();
+  for(const l of L){
+    const [x,z]=W(l.lat,l.lon),y=elev(x,z);
+    const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false}));
+    s.position.set(x,y+90,z);s.scale.set(90,90,1);s.userData=l;scene.add(s);spr.push(s);
+    const b=document.createElement('button');b.textContent=l.name;
+    b.onclick=()=>{ctl.target.set(x,y,z);cam.position.set(x+500,y+450,z+700);show(l)};bar.appendChild(b);
+  }
+}
+const ray=new THREE.Raycaster(),mv=new THREE.Vector2();let d0;
+rd.domElement.addEventListener('pointerdown',e=>d0=[e.clientX,e.clientY]);
+rd.domElement.addEventListener('pointerup',e=>{
+  if(Math.hypot(e.clientX-d0[0],e.clientY-d0[1])>5)return;
+  mv.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(mv,cam);
+  const h=ray.intersectObjects(spr)[0];if(h)show(h.object.userData);
+});
+
+// ---------- run ----------
+(async()=>{
+  await terrain();st('جارٍ جلب المباني والطرق من OpenStreetMap…');
+  cam.position.set(900,1500,2600);ctl.target.set(0,0,0);
+  const els=await overpass();
+  const r=build(els);markers(landmarks(els));
+  st(els.length?`${r.total} مبنى (${r.real} منها بارتفاع حقيقي، والباقي تقديري)`:'تعذّر الاتصال بخادم OSM؛ تظهر التضاريس فقط');
+  (function loop(){requestAnimationFrame(loop);ctl.update();rd.render(scene,cam)})();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: "Readex Pro", "IBM Plex Sans Arabic", Tahoma, sans-serif;
+    --font-body: "IBM Plex Sans Arabic", Tahoma, "Segoe UI", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #10170f;
+    color: #eef2e6;
+    font-family: var(--font-body);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbar for horizontal landmark strip */
+.ibb-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(232, 184, 74, 0.35) transparent;
+}
+
+.ibb-scroll::-webkit-scrollbar {
+  height: 5px;
+  width: 5px;
+}
+
+.ibb-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ibb-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(232, 184, 74, 0.35);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
